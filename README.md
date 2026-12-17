@@ -1,21 +1,23 @@
 # EifelNav
 
+[![Latest release](https://img.shields.io/github/v/release/patreekp/EifelNav)](https://github.com/patreekp/EifelNav/releases/latest)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
+
 **Location banner, minimap, turn-by-turn directions and quick search for the Eifel Free Roam of Assetto Corsa EVO.**
 
 EifelNav is an open-source HUD mod that runs inside the game: no SimHub, no external overlay, no second screen.
 It always tells you *where you are*: town, street and the nearest point of interest. When a destination is set in
 the game's navigator, EifelNav turns the game's route into Google-Maps-style directions such as
-"Sharp left onto Burgstraße – 260 m" or "Roundabout: exit 2".
+"Turn left onto Bertrodtstraße – 130 m" or "Roundabout: exit 2".
 
-| Driving with a route | Share your position |
+**[⬇️ Download the latest release](https://github.com/patreekp/EifelNav/releases/latest)**, then see
+[Installation](#installation).
+
+| Turn-by-turn directions | Meeting point, night map |
 |:---:|:---:|
-| ![Banner, turn-by-turn card and minimap](docs/images/main.png) | ![Share position to chat](docs/images/share.png) |
+| ![Banner, turn-by-turn card and rotating minimap in Adenau](docs/images/main.png) | ![Meeting-point pin on the north-up night map, ready to send to chat](docs/images/share.png) |
 | **Quick search** | **Settings** |
-| ![Quick search with suggestions](docs/images/search.png) | ![Settings panel](docs/images/settings.png) |
-
-> The screenshots are rendered by [`tools/preview`](tools/preview) with the real UI code and simulated game data.
-> The browser can't read the game's files, so the preview draws the OpenStreetMap fallback map and generic icons.
-> In the game you get the game's own map tiles, POI icons and font.
+| ![Search for "muhle" finding places named Mühle](docs/images/search.png) | ![Settings panel over the light map style](docs/images/settings.png) |
 
 ## Features
 
@@ -83,9 +85,10 @@ the game's navigator, EifelNav turns the game's route into Google-Maps-style dir
 
 ## Installation
 
-You only need Windows; there is nothing else to install.
+You only need the game on Windows; there is nothing else to install.
 
-1. Download `EifelNav-<version>.zip` from the **Releases** page and extract it anywhere.
+1. Download `EifelNav-<version>.zip` from the [Releases](https://github.com/patreekp/EifelNav/releases/latest) page
+   (not the "Source code" archives) and extract it anywhere.
 2. Double-click **`Install EifelNav.bat`**.
 3. Fully restart the game, then drive in the Eifel Free Roam.
 
@@ -192,13 +195,17 @@ Other controls:
 python tools\build_data.py                       # rebuild map data from the cached OSM extracts (--refresh to download again)
 python tools\calibrate.py                        # refit the alignment from probe CSVs and "[EifelNav] trk" lines in the game logs
 powershell -File tools\recalibrate.ps1           # both of the above, then install into the loader
-powershell -File tools\preview\screenshots.ps1   # re-render docs/images with headless Edge
+powershell -File tools\preview\screenshots.ps1   # re-render the README screenshots in docs/images with headless Edge
 powershell -File tools\make_release.ps1          # build dist\EifelNav-<version>.zip for a GitHub release
 ```
 
-To work on the UI without starting the game, open `tools/preview/preview.html#main` in a browser. The other scenes
-are `#search`, `#settings`, `#share` and `#nomap`. The game writes the HUD's console output, including every
-`[EifelNav]` line, to `%USERPROFILE%\Saved Games\ACE\Logs\`.
+To work on the UI without starting the game, open `tools/preview/preview.html#main` in a browser. It runs the real UI
+code with simulated game data. The browser can't read the game's files, so it draws the OpenStreetMap map. The other
+scenes are `#share`, `#meet`, `#search`, `#settings` and `#nomap`. URL parameters choose the town, map style, zoom and
+more, for example `preview.html?town=Adenau&style=night&north=1#meet`; the full list is at the top of `preview.html`.
+
+The game writes the HUD's console output, including every `[EifelNav]` line, to
+`%USERPROFILE%\Saved Games\ACE\Logs\`.
 
 ## Known limitations
 
@@ -208,12 +215,20 @@ are `#search`, `#settings`, `#share` and `#nomap`. The game writes the HUD's con
   differs from the real one, an instruction can be missing or late.
 - Street names in the banner come from OpenStreetMap, so near a junction they can be off by a few metres.
 
+## Reporting problems
+
+Open an [issue](https://github.com/patreekp/EifelNav/issues). Please say:
+- where you were driving;
+- whether you use ACE UI App Loader or the standalone install.
+
+If you can, also attach the `[EifelNav]` lines from the latest log in `%USERPROFILE%\Saved Games\ACE\Logs\`.
+
 ## Privacy
 
-EifelNav doesn't send anything anywhere except to the game itself. The only exception is the chat message, and only
-when you press **SEND TO CHAT**. The optional *"Log driving lines"* setting is **off by default**. When turned on, it
-writes anonymous coordinates (no names) to the game's local log, and only `tools/calibrate.py` uses them, to improve
-the alignment.
+EifelNav talks only to the game: it doesn't send anything over the internet. A message reaches the game chat only when
+you press **SEND TO CHAT**. The optional *"Log driving lines"* setting is **off by default**. When turned on, it
+writes anonymous coordinates (no names) to the game's local log. Only `tools/calibrate.py` uses them, to improve the
+alignment.
 
 ## Licence and credits
 

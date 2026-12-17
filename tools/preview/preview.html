@@ -4,7 +4,10 @@
   EifelNav preview: runs the real UI modules in a normal browser with SIMULATED game data
   (fake car position, POIs, drivers and a navigation route built from OSM roads).
   Used for development and for the README screenshots.
-  Scenes: preview.html#main  #share  #search  #settings  (add ?town=Adenau to start elsewhere)
+  Scenes: preview.html#main  #share (banner)  #meet (map click)  #search  #settings  #nomap
+  Parameters (all optional): ?town=Adenau  &q=muhle (search text)  &style=standard|night|light  &north=1 (north-up)
+  &zoom=0..6 (index, default 2)  &nav=0 (no route)  &lang=en|it|de
+  The car starts on a road near the town (its banner can show a neighbouring town).
 -->
 <head>
 <meta charset="utf-8">
@@ -31,16 +34,29 @@
         updateWholeModel: function () {}, synchronizeModels: function () {}
     };
     window.ModelMenuState = { path: "" };
-    // scene #nomap: start with the minimap switched off; every other scene starts from the defaults
-    if (location.hash === "#nomap") window.localStorage.setItem("eifelnav.opts", JSON.stringify({ showMap: false }));
-    else window.localStorage.removeItem("eifelnav.opts");
+    // URL parameters, all optional: ?town=Adenau&q=nurb&style=night&north=1&zoom=1.5&nav=0&lang=it
+    window.previewParam = function (name, def) {
+        var m = new RegExp("[?&]" + name + "=([^&#]*)").exec(location.search);
+        return m ? decodeURIComponent(m[1]) : def;
+    };
+    (function () {
+        // every run starts from the defaults plus the options given in the URL (scene #nomap: minimap off)
+        var o = {};
+        if (location.hash === "#nomap") o.showMap = false;
+        if (previewParam("style")) o.style = previewParam("style");
+        if (previewParam("north") === "1") o.headingUp = false;
+        if (previewParam("lang")) o.lang = previewParam("lang");
+        window.localStorage.setItem("eifelnav.opts", JSON.stringify(o));
+        window.localStorage.setItem("eifelnav.optsV", "2");
+        window.localStorage.setItem("eifelnav.zoom", previewParam("zoom", "2"));
+        window.localStorage.removeItem("eifelnav.pos");
+    })();
 </script>
 <script src="../../ui/eifelnav-data.js"></script>
 <script>
 (function () {
     var d = window.EIFELNAV_DATA;
-    var town = (/[?&]town=([^&#]+)/.exec(location.search) || [])[1];
-    town = town ? decodeURIComponent(town) : "Meuspath";
+    var town = previewParam("town", "Meuspath");
     var place = d.places.filter(function (p) { return p.n === town; })[0] || d.places[0];
 
     // a junction near the town where two named roads meet -> route: road A into the junction, road B out
@@ -110,7 +126,8 @@
     window.ModelCurrentCar = { coord_x: car.x, coord_y: car.z, display_speed_kmh: 48 };
     window.ModelUIFreeRoamState = {
         poi: poi,
-        navigation: { state: "OnRoute", destination_name: "poi_generic_mock_dest", svg_content: svg, distance: len(p) }
+        navigation: previewParam("nav", "1") === "0" ? { state: "Idle" } :
+            { state: "OnRoute", destination_name: "poi_generic_mock_dest", svg_content: svg, distance: len(p) }
     };
     // same shape as the game: positions and details share the index
     window.ModelUIFreeRoamCars = {
@@ -129,30 +146,50 @@
 </head>
 <body class="hud">
 <script>
-    window.localStorage.removeItem("eifelnav.pos");
-    setTimeout(function () {
-        var root = document.getElementById("eifelnav"), scene = location.hash.slice(1) || "main";
-        if (!root) return;
-        var click = function (sel) { var el = root.querySelector(sel); if (el) el.click(); };
-        // click a button of the arc band (same geometry as ringGeom in eifelnav.js)
-        var clickRing = function (index) {
-            var ring = root.querySelector(".enav-ring"), box = root.querySelector(".enav-map");
-            var rect = ring.getBoundingClientRect(), R = box.clientWidth / 2, th = Math.max(16, R * 0.2), rm = R + th * 0.12;
-            var span = 58 * Math.PI / 180, seg = 2 * span / 5, a = -span + (index + 0.5) * seg;
-            var x = rect.left + rect.width / 2 + Math.sin(a) * rm, y = rect.top + rect.height / 2 + Math.cos(a) * rm;
-            ring.dispatchEvent(new MouseEvent("click", { clientX: x, clientY: y, bubbles: true }));
+    // Scene actions. The HUD only reacts once its frames have seen the car, so each action is retried until its
+    // effect is visible. Then window.previewDone is set: screenshots.ps1 waits for it before taking the picture.
+    (function () {
+        var scene = location.hash.slice(1) || "main", tries = 0;
+        var q = function (sel) { var root = document.getElementById("eifelnav"); return root && root.querySelector(sel); };
+        var shown = function (sel) { var el = q(sel); return !!el && getComputedStyle(el).display !== "none"; };
+        var ringCenter = function () {
+            var r = q(".enav-ring").getBoundingClientRect();
+            return { x: r.left + r.width / 2, y: r.top + r.height / 2, R: q(".enav-map").clientWidth / 2 };
         };
-        if (scene === "share") click(".enav-banner");
-        if (scene === "settings") clickRing(0);
-        if (scene === "search") {
-            clickRing(4);
-            setTimeout(function () {
-                var inp = root.querySelector(".enav-input");
-                inp.value = (/[?&]q=([^&#]+)/.exec(location.search) || [, "muhle"])[1];
+        var clickAt = function (x, y) { q(".enav-ring").dispatchEvent(new MouseEvent("click", { clientX: x, clientY: y, bubbles: true })); };
+        // a button of the arc band (same geometry as ringGeom in eifelnav.js)
+        var clickRing = function (index) {
+            var c = ringCenter(), th = Math.max(16, c.R * 0.2), rm = c.R + th * 0.12;
+            var span = 58 * Math.PI / 180, a = -span + (index + 0.5) * (2 * span / 5);
+            clickAt(c.x + Math.sin(a) * rm, c.y + Math.cos(a) * rm);
+        };
+        var actions = {
+            main: function () { return true; },
+            // banner click: share my position
+            share: function () { q(".enav-banner").click(); return shown(".enav-toast"); },
+            // map click: drop a meeting-point pin and offer to share it
+            meet: function () { var c = ringCenter(); clickAt(c.x + c.R * 0.42, c.y - c.R * 0.38); return shown(".enav-toast"); },
+            settings: function () { clickRing(0); return shown(".enav-sheet"); },
+            search: function () {
+                if (!shown(".enav-sheet")) clickRing(4);
+                var inp = q(".enav-input");
+                if (!inp || !shown(".enav-sheet")) return false;
+                inp.value = previewParam("q", "muhle");
                 inp.dispatchEvent(new Event("input"));
-            }, 100);
-        }
-    }, 1200);
+                return !!q(".enav-results").children.length;
+            }
+        };
+        (function attempt() {
+            // ready once the banner shows a town: the HUD then knows the car's position
+            var ready = q(".enav-ring") && q(".enav-town").textContent !== "";
+            if (ready && (actions[scene] || actions.main)()) {
+                setTimeout(function () { window.previewDone = true; }, 800);   // let the map redraw
+                return;
+            }
+            if (++tries < 100) setTimeout(attempt, 100);
+            else { console.log("preview: scene '" + scene + "' did not complete"); window.previewDone = "failed"; }
+        })();
+    })();
 </script>
 </body>
 </html>
