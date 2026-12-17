@@ -1,0 +1,1 @@
+{ "title": "EifelNav Probe", "version": "0.1.0", "scripts": ["eifelnavprobe.js"], "root": false, "pages": ["hud.html"] }

@@ -1,0 +1,7 @@
+{
+  "title": "EifelNav",
+  "version": "0.7.1",
+  "pages": ["hud.html"],
+  "styles": ["eifelnav.css"],
+  "scripts": ["eifelnav-data.js", "eifelnav-locate.js", "eifelnav-map.js", "eifelnav-guide.js", "eifelnav-search.js", "eifelnav-host.js", "eifelnav.js"]
+}

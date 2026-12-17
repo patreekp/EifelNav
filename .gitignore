@@ -1,0 +1,9 @@
+# OSM download caches (large, re-created by tools/build_data.py --refresh)
+data/osm_*.json
+# probe recordings
+probe/log_*.csv
+# build output
+*.kspkg
+__pycache__/
+*.pyc
+dist/

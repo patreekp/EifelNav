@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html>
+<!--
+  EifelNav preview: runs the real UI modules in a normal browser with SIMULATED game data
+  (fake car position, POIs, drivers and a navigation route built from OSM roads).
+  Used for development and for the README screenshots.
+  Scenes: preview.html#main  #share  #search  #settings  (add ?town=Adenau to start elsewhere)
+-->
+<head>
+<meta charset="utf-8">
+<title>EifelNav preview</title>
+<style>
+    html { font-size: 16px; }
+    body {
+        margin: 0; width: 100vw; height: 100vh; overflow: hidden; font-family: "Segoe UI", sans-serif;
+        background: radial-gradient(ellipse at 50% 20%, #5d6a74 0%, #2b3036 55%, #15181c 100%);
+    }
+    #eifelnav.enav { left: 60px !important; top: 330px !important; }
+</style>
+<link rel="stylesheet" href="../../ui/eifelnav.css">
+<script>
+    // ---- minimal stand-ins for the Gameface engine and the game's UI models ----
+    window.engine = {
+        _h: {},
+        on: function (n, f) { (this._h[n] = this._h[n] || []).push(f); var h = this._h[n]; return { clear: function () { h.splice(h.indexOf(f), 1); } }; },
+        trigger: function (ev, name, data) {
+            console.log("UI command", name, JSON.stringify(data));
+            var resp = name.replace("Request", "Response"), hs = this._h[resp] || [];
+            setTimeout(function () { hs.slice().forEach(function (f) { f({ response: "OK" }); }); }, 50);
+        },
+        updateWholeModel: function () {}, synchronizeModels: function () {}
+    };
+    window.ModelMenuState = { path: "" };
+    // scene #nomap: start with the minimap switched off; every other scene starts from the defaults
+    if (location.hash === "#nomap") window.localStorage.setItem("eifelnav.opts", JSON.stringify({ showMap: false }));
+    else window.localStorage.removeItem("eifelnav.opts");
+</script>
+<script src="../../ui/eifelnav-data.js"></script>
+<script>
+(function () {
+    var d = window.EIFELNAV_DATA;
+    var town = (/[?&]town=([^&#]+)/.exec(location.search) || [])[1];
+    town = town ? decodeURIComponent(town) : "Meuspath";
+    var place = d.places.filter(function (p) { return p.n === town; })[0] || d.places[0];
+
+    // a junction near the town where two named roads meet -> route: road A into the junction, road B out
+    function ends(jx, jz) {
+        var out = [];
+        d.roads.forEach(function (r) {
+            if (r.k > 7 || !(r.n || r.r) || r.p.length < 6) return;
+            var p = r.p, n = p.length;
+            if (Math.abs(p[0] - jx) < 1.5 && Math.abs(p[1] - jz) < 1.5) out.push({ r: r, fwd: p.slice() });
+            else if (Math.abs(p[n - 2] - jx) < 1.5 && Math.abs(p[n - 1] - jz) < 1.5) {
+                var f = []; for (var i = n - 2; i >= 0; i -= 2) f.push(p[i], p[i + 1]); out.push({ r: r, fwd: f });
+            }
+        });
+        return out;
+    }
+    function len(p) { var s = 0; for (var i = 2; i < p.length; i += 2) s += Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]); return s; }
+    var j = d.junctions, cand = [];
+    for (var k = 0; k < j.length; k += 2) {
+        var dd = Math.hypot(j[k] - place.x, j[k + 1] - place.z);
+        if (dd < 3000) cand.push([dd, j[k], j[k + 1]]);
+    }
+    cand.sort(function (a, b) { return a[0] - b[0]; });
+    var route = null;
+    for (var c = 0; c < cand.length && !route; c++) {
+        var e = ends(cand[c][1], cand[c][2]);
+        for (var a = 0; a < e.length && !route; a++) for (var b = 0; b < e.length && !route; b++) {
+            if (a === b || (e[a].r.n || e[a].r.r) === (e[b].r.n || e[b].r.r) || len(e[a].fwd) < 180 || len(e[b].fwd) < 200) continue;
+            var A = e[a].fwd, B = e[b].fwd;
+            var v1 = [A[2] - A[0], A[3] - A[1]], v2 = [B[2] - B[0], B[3] - B[1]];
+            var cos = -(v1[0] * v2[0] + v1[1] * v2[1]) / (Math.hypot(v1[0], v1[1]) * Math.hypot(v2[0], v2[1]));
+            if (cos > 0.6 || cos < -0.5) continue; // want a clear turn
+            var inn = [], s = 0;           // last ~280 m of road A, driving towards the junction
+            for (var i = 0; i < A.length - 2 && s < 280; i += 2) { inn.unshift(A[i], A[i + 1]); s += Math.hypot(A[i + 2] - A[i], A[i + 3] - A[i + 1]); }
+            route = inn.slice(0, inn.length - 2).concat(B);
+        }
+    }
+    if (!route) { console.log("preview: no suitable junction near " + place.n + " (" + cand.length + " candidates)"); return; }
+    var p = route;
+    var car = { x: p[0] + (p[2] - p[0]) * 0.3, z: p[1] + (p[3] - p[1]) * 0.3 };
+    var heading = Math.atan2(p[2] - p[0], -(p[3] - p[1])) * 180 / Math.PI;
+    var dpath = "M" + p.map(function (v) { return v.toFixed(1); }).join(" ").replace(/(\S+) (\S+) ?/g, "$1 $2 L").replace(/ L$/, "");
+    var xs = p.filter(function (_, i) { return i % 2 === 0; }), zs = p.filter(function (_, i) { return i % 2 === 1; });
+    var x0 = Math.min.apply(null, xs), z0 = Math.min.apply(null, zs);
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + x0 + ' ' + z0 + ' ' + (Math.max.apply(null, xs) - x0) + ' ' +
+        (Math.max.apply(null, zs) - z0) + '"><path d="' + dpath + '"/></svg>';
+
+    // nearby named OSM POIs dressed up as game POIs
+    var types = ["GasStation", "ParkingLot", "CarGarage", "TimeAttack", "Restaurant"];
+    var near = d.pois.map(function (o) { return [Math.hypot(o.x - car.x, o.z - car.z), o]; })
+        .filter(function (o) { return o[0] < 700; }).sort(function (a, b) { return a[0] - b[0]; }).slice(0, 5);
+    var poi = near.map(function (o, i) {
+        return { name: o[1].n, poi_type: types[i % types.length], pos_x: o[1].x, pos_z: o[1].z, guid: 1000 + i, id: "" };
+    });
+    poi.push({ name: place.n, poi_type: "Label", pos_x: place.x, pos_z: place.z, guid: 999, id: "" });
+    // the destination: a POI at the end of the route, named after the OSM POI nearest to it
+    var endX = p[p.length - 2], endZ = p[p.length - 1], endName = "Destination", endD = 400;
+    d.pois.forEach(function (o) { var dd = Math.hypot(o.x - endX, o.z - endZ); if (dd < endD) { endD = dd; endName = o.n; } });
+    poi.push({ name: endName, poi_type: "Landmark", pos_x: endX, pos_z: endZ, guid: 998, id: "mock-dest" });
+
+    var drivers = [{ player_name: "You", is_player: true, coord_x: car.x, coord_y: car.z, car_angle: heading, car_guid: "me" }];
+    [[0.55, 20], [0.85, 160], [0.3, 250]].forEach(function (o, i) {
+        var q = p.length - 2 - 2 * Math.floor(p.length / 2 * (1 - o[0]));
+        drivers.push({ player_name: ["Max V.", "Lena K.", "Jo S."][i], car_name: ["Porsche 911 GT3 R", "BMW M4", "Alfa Romeo Giulia"][i],
+            is_player: false, coord_x: p[q] + 6, coord_y: p[q + 1] - 4, car_angle: o[1], car_guid: "g" + i });
+    });
+
+    window.ModelCurrentCar = { coord_x: car.x, coord_y: car.z, display_speed_kmh: 48 };
+    window.ModelUIFreeRoamState = {
+        poi: poi,
+        navigation: { state: "OnRoute", destination_name: "poi_generic_mock_dest", svg_content: svg, distance: len(p) }
+    };
+    // same shape as the game: positions and details share the index
+    window.ModelUIFreeRoamCars = {
+        positions: drivers.map(function (c) { return { coord_x: c.coord_x, coord_y: c.coord_y, car_angle: c.car_angle, is_player: c.is_player }; }),
+        details: drivers.map(function (c, i) { return { player_name: c.player_name, car_name: c.car_name, car_guid: c.car_guid, car_number: i + 1, is_player: c.is_player }; })
+    };
+    console.log("preview: route " + Math.round(len(p)) + " m near " + place.n);
+})();
+</script>
+<script src="../../ui/eifelnav-locate.js"></script>
+<script src="../../ui/eifelnav-map.js"></script>
+<script src="../../ui/eifelnav-guide.js"></script>
+<script src="../../ui/eifelnav-search.js"></script>
+<script src="../../ui/eifelnav-host.js"></script>
+<script src="../../ui/eifelnav.js"></script>
+</head>
+<body class="hud">
+<script>
+    window.localStorage.removeItem("eifelnav.pos");
+    setTimeout(function () {
+        var root = document.getElementById("eifelnav"), scene = location.hash.slice(1) || "main";
+        if (!root) return;
+        var click = function (sel) { var el = root.querySelector(sel); if (el) el.click(); };
+        // click a button of the arc band (same geometry as ringGeom in eifelnav.js)
+        var clickRing = function (index) {
+            var ring = root.querySelector(".enav-ring"), box = root.querySelector(".enav-map");
+            var rect = ring.getBoundingClientRect(), R = box.clientWidth / 2, th = Math.max(16, R * 0.2), rm = R + th * 0.12;
+            var span = 58 * Math.PI / 180, seg = 2 * span / 5, a = -span + (index + 0.5) * seg;
+            var x = rect.left + rect.width / 2 + Math.sin(a) * rm, y = rect.top + rect.height / 2 + Math.cos(a) * rm;
+            ring.dispatchEvent(new MouseEvent("click", { clientX: x, clientY: y, bubbles: true }));
+        };
+        if (scene === "share") click(".enav-banner");
+        if (scene === "settings") clickRing(0);
+        if (scene === "search") {
+            clickRing(4);
+            setTimeout(function () {
+                var inp = root.querySelector(".enav-input");
+                inp.value = (/[?&]q=([^&#]+)/.exec(location.search) || [, "muhle"])[1];
+                inp.dispatchEvent(new Event("input"));
+            }, 100);
+        }
+    }, 1200);
+</script>
+</body>
+</html>
